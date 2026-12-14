@@ -912,13 +912,17 @@ textarea{resize:vertical;min-height:56px;}
           <option value="Paid">Paid</option>
         </select>
         <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
-          <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">📊 Excel for Yalidine (upload manually)</div>
+          <div id="ship-export-label" style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">📊 Excel for Yalidine (upload manually)</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button class="btn-ghost" style="width:auto;" onclick="selectReadyToShip()">☑️ Select all ready to ship</button>
-            <button class="btn" id="yal-export-btn" style="width:auto;" onclick="exportYalidineXlsx()" disabled>⬇️ Export to Excel</button>
+            <select id="ship-export-carrier" onchange="onShipCarrierChange()" style="width:auto;margin:0;" aria-label="Delivery service">
+              <option value="yalidine">Yalidine</option>
+              <option value="osen">Osen Express</option>
+            </select>
+            <button class="btn" id="yal-export-btn" style="width:auto;" onclick="exportShippingXlsx()" disabled>⬇️ Export to Excel</button>
             <span id="yal-export-count" class="mono" style="font-size:12px;color:var(--trace);"></span>
           </div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">"Ready to ship" = customer entered delivery info and no tracking number yet. Names are split into first / family name, and the price column is the cash to collect on delivery.</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">"Ready to ship" = customer entered delivery info and no tracking number yet. Pick the delivery service, then export. The price column is the cash to collect on delivery.</div>
         </div>
       </div>
 
@@ -2685,13 +2689,7 @@ function onYalCheckbox(id, event){
   updateYalExportCount();
 }
 
-function exportYalidineXlsx(){
-  const source = tickets.filter(t=>yalidineSelectedIds.has(t.id));
-  if(source.length === 0){
-    alert('Tick at least one repair first (or press "Select all ready to ship").');
-    return;
-  }
-
+function buildYalidineRows(source){
   const rows = [YALIDINE_HEADERS];
   source.forEach(t=>{
     // Yalidine's template wants the plain wilaya name, without our "16 - " number prefix
@@ -2713,23 +2711,93 @@ function exportYalidineXlsx(){
       amountToCollect(t),                                    // prix = cash to collect on delivery
       'oui',                                                 // assurer le colis
       Math.round((parseFloat(t.price) || 0) + partsSubtotal(t)),  // valeur déclarée = full repair price (labor + parts)
-      '', '', '', '', '', '', '',                           // L/W/H, weight, free delivery, exchange, object to collect, declared value, L/W/H, weight, free delivery, exchange, object to collect
+      '', '', '', '', '', '', '',                           // L/W/H, weight, free delivery, exchange, object to collect
       1,                                                     // nombre de colis (Yalidine's importer rejects an empty cell)
       YALIDINE_OPEN_ALLOWED                                  // ouverture autorisée (required)
     ]);
   });
+  return rows;
+}
 
+// ---- OSEN EXPRESS (Leetline) — columns copied from their bulk-import example ----
+const OSEN_HEADERS = ['Type De livraison','Nom De Client Destinataire','Telephone De Client Destinataire','Wilaya De Client Destinataire','De Client Destinataire Commune francais','Adress De Client Destinataire','Description de colis','Reference','Prix De Colis','Fragile','ouverable','essayable','poids','Volume','Preuve de livraison obligatoire'];
+const OSEN_TYPE_HOME = 'DOORSTEP';     // from Osen's example file
+const OSEN_TYPE_STOPDESK = 'STOPDESK'; // ASSUMPTION: Osen's example only shows DOORSTEP — change here if their stop-desk value differs
+const OSEN_FRAGILE = '1';              // GPUs are fragile
+const OSEN_OPENABLE = '1';             // customer may open the parcel (same as Yalidine OUI)
+const OSEN_TRYABLE = '0';              // customer may test before paying
+const OSEN_WEIGHT_KG = 2;              // default parcel weight
+const OSEN_VOLUME = 2;                 // default volume (same unit as Osen's example)
+const OSEN_PROOF = '0';                // proof of delivery required
+
+function buildOsenRows(source){
+  const rows = [OSEN_HEADERS];
+  source.forEach(t=>{
+    const nm = splitCustomerName(t);
+    const fullName = [nm.first, nm.last === '.' ? '' : nm.last].filter(Boolean).join(' ');
+    const wilayaNum = parseInt(String(t.shippingWilaya || '').match(/^\d+/), 10) || '';
+    const wilayaName = (t.shippingWilaya || '').replace(/^\d+\s*-\s*/, '');
+    const isStop = t.shippingDeliveryType === 'stopdesk';
+    let address = isStop ? (t.shippingStopdeskName || t.shippingStopdesk || '') : (t.shippingStopdesk || '');
+    if(!address) address = [t.shippingCommune, wilayaName].filter(Boolean).join(', '); // no street address collected
+    rows.push([
+      isStop ? OSEN_TYPE_STOPDESK : OSEN_TYPE_HOME,
+      fullName,
+      String(t.phone || '').replace(/\D/g, ''),
+      wilayaNum,
+      t.shippingCommune || '',
+      address,
+      [t.deviceBrand, t.deviceModel].filter(Boolean).join(' ') || 'GPU repair',
+      String(t.id),
+      amountToCollect(t),
+      OSEN_FRAGILE, OSEN_OPENABLE, OSEN_TRYABLE,
+      OSEN_WEIGHT_KG, OSEN_VOLUME, OSEN_PROOF
+    ]);
+  });
+  return rows;
+}
+
+function getShipExportCarrier(){
+  const el = document.getElementById('ship-export-carrier');
+  return el && el.value === 'osen' ? 'osen' : 'yalidine';
+}
+function onShipCarrierChange(){
+  try{ localStorage.setItem('shipExportCarrier', getShipExportCarrier()); }catch(e){}
+  const lbl = document.getElementById('ship-export-label');
+  if(lbl) lbl.textContent = '📊 Excel for ' + (getShipExportCarrier()==='osen' ? 'Osen Express' : 'Yalidine') + ' (upload manually)';
+}
+function initShipCarrierChoice(){
+  const el = document.getElementById('ship-export-carrier'); if(!el) return;
+  try{ const v = localStorage.getItem('shipExportCarrier'); if(v==='osen'||v==='yalidine') el.value = v; }catch(e){}
+  onShipCarrierChange();
+}
+
+function exportShippingXlsx(){
+  const source = tickets.filter(t=>yalidineSelectedIds.has(t.id));
+  if(source.length === 0){
+    alert('Tick at least one repair first (or press "Select all ready to ship").');
+    return;
+  }
+  const carrier = getShipExportCarrier();
+  const rows = carrier === 'osen' ? buildOsenRows(source) : buildYalidineRows(source);
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [18,18,14,24,30,15,12,18,17,18,12,14,14,12,12,12,12,14,14,16,16,22].map(w=>({wch:w}));
+  ws['!cols'] = (carrier === 'osen'
+    ? [16,24,16,10,22,34,22,12,12,8,10,10,8,8,16]
+    : [18,18,14,24,30,15,12,18,17,18,12,14,14,12,12,12,12,14,14,16,16,22]).map(w=>({wch:w}));
+  if(carrier === 'osen'){
+    // keep phones as text so the leading 0 survives
+    rows.forEach((r,ri)=>{ if(ri>0){ const c = ws[XLSX.utils.encode_cell({r:ri,c:2})]; if(c){ c.t='s'; c.z='@'; } } });
+  }
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Feuil1');
+  XLSX.utils.book_append_sheet(wb, ws, carrier === 'osen' ? 'Orders' : 'Feuil1');
   const dateStr = new Date().toISOString().slice(0,10);
-  XLSX.writeFile(wb, 'yalidine-export-' + dateStr + '.xlsx');
+  XLSX.writeFile(wb, carrier + '-export-' + dateStr + '.xlsx');
 
   yalidineSelectedIds.clear();
   renderVisibleAdminSubview();
   updateYalExportCount();
 }
+function exportYalidineXlsx(){ exportShippingXlsx(); }
 
 function downloadDiagnosisQRLabel(id, event){
   if(event) event.stopPropagation();
@@ -7374,6 +7442,7 @@ loadAdminPassword();
 checkCapacityBanner();
 loadShopStatus(true);
 loadShopOpenStatus();
+initShipCarrierChoice();
 
 if('serviceWorker' in navigator){
   window.addEventListener('load', ()=>{
