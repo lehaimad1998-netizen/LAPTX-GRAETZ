@@ -447,6 +447,11 @@ textarea{resize:vertical;min-height:56px;}
         <div id="mainshop-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px;"></div>
       </div>
       <div class="panel" style="margin-top:16px;">
+        <h2>⏭ Next up</h2>
+        <div class="disclaimer" style="margin-top:0;padding-top:0;border-top:none;margin-bottom:12px;" id="next-up-hint"></div>
+        <div id="next-up-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;"></div>
+      </div>
+      <div class="panel" style="margin-top:16px;">
         <h2>🕘 Recently worked on</h2>
         <div class="disclaimer" style="margin-top:0;padding-top:0;border-top:none;margin-bottom:12px;">The cards you touched last, newest first, with the date of each step. Tap "History" on a card to see everything that happened to it.</div>
         <div class="list-controls"><span class="count-tag" id="recent-work-count"></span></div>
@@ -2419,6 +2424,46 @@ function renderMainShop(){
 }
 
 // ---------- Recently worked on (Main shop) ----------
+// ---------- Next up: the next 3 received repairs after the last number you worked on ----------
+function lastWorkedNumber(){
+  // "worked on" = a real work step (not intake). The newest such step marks where you stopped.
+  const WORK = ['Diagnosing','Waiting for Parts','Repairing','To Pick Up','Picked Up'];
+  let best = null, bestAt = null;
+  tickets.forEach(t=>{
+    (t.history || []).forEach(h=>{
+      if(h && WORK.includes(h.status) && h.at){
+        const d = new Date(h.at);
+        if(!isNaN(d.getTime()) && (!bestAt || d > bestAt)){ bestAt = d; best = t; }
+      }
+    });
+  });
+  return best ? {id: best.id, n: parseFloat(best.id) || 0} : null;
+}
+function renderNextUp(){
+  const grid = document.getElementById('next-up-grid'); if(!grid) return;
+  const waiting = tickets.filter(t=>!t.archived && t.status === 'Received')
+    .sort((a,b)=> (parseFloat(a.id)||0) - (parseFloat(b.id)||0));
+  const last = lastWorkedNumber();
+  const after = last ? waiting.filter(t=>(parseFloat(t.id)||0) > last.n) : waiting;
+  let next = after.slice(0, 3);
+  let wrapped = false;
+  if(next.length < 3){ // reached the end of the numbers: continue from the lowest waiting ones
+    const rest = waiting.filter(t=>!next.includes(t)).slice(0, 3 - next.length);
+    wrapped = rest.length > 0 && next.length >= 0 && !!last;
+    next = next.concat(rest);
+  }
+  document.getElementById('next-up-hint').textContent = !waiting.length
+    ? 'No received repairs are waiting.'
+    : (last ? 'You last worked on #' + last.id + '. Next received repairs in number order' + (wrapped ? ' (continuing from the lowest numbers)' : '') + ':'
+            : 'Next received repairs in number order:');
+  grid.innerHTML = next.map((t,i)=>`
+      <div class="stat-card" style="cursor:pointer;text-align:center;${i===0?'border-color:var(--trace);':''}" onclick="openInDiagnostics('${t.id}')">
+        <div style="font-size:11px;color:var(--text-muted);">${i===0 ? 'NEXT' : 'THEN'}</div>
+        <div class="mono" style="font-size:26px;font-weight:800;color:var(--trace);line-height:1.1;">#${escHtml(String(t.id))}</div>
+        <div style="font-size:12px;margin-top:6px;">${escHtml([t.deviceBrand, t.deviceModel].filter(Boolean).join(' ') || '—')}</div>
+      </div>`).join('');
+}
+
 let recentWorkLimit = 10;
 function ticketLastActivity(t){
   let at = null;
@@ -2482,7 +2527,7 @@ function updateShipBadge(){
 function renderVisibleAdminSubview(){
   updateShipBadge();
   updateYalExportCount();
-  if(currentAdminSubview==='mainshop'){ renderMainShop(); renderRecentWork(); renderScheduler(); }
+  if(currentAdminSubview==='mainshop'){ renderMainShop(); renderNextUp(); renderRecentWork(); renderScheduler(); }
   else if(currentAdminSubview==='tickets') renderAdminList();
   else if(currentAdminSubview==='diagnosed'){ renderDiagnosedList(); renderWaitingPartsList(); renderFixableList(); renderNotFixableList(); renderTestsOkList(); renderHardList(); }
   else if(currentAdminSubview==='tofix') renderToFixList();
