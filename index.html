@@ -446,6 +446,13 @@ textarea{resize:vertical;min-height:56px;}
         </div>
         <div id="mainshop-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px;"></div>
       </div>
+      <div class="panel" style="margin-top:16px;">
+        <h2>🕘 Recently worked on</h2>
+        <div class="disclaimer" style="margin-top:0;padding-top:0;border-top:none;margin-bottom:12px;">The cards you touched last, newest first, with the date of each step. Tap "History" on a card to see everything that happened to it.</div>
+        <div class="list-controls"><span class="count-tag" id="recent-work-count"></span></div>
+        <div id="recent-work-list" style="margin-top:10px;"></div>
+        <button class="btn-ghost" id="recent-work-more" style="width:auto;margin-top:10px;display:none;" onclick="showMoreRecentWork()">Show more</button>
+      </div>
     </div>
 
     <div id="admin-tickets-subview">
@@ -2411,6 +2418,60 @@ function renderMainShop(){
       </div>`).join('');
 }
 
+// ---------- Recently worked on (Main shop) ----------
+let recentWorkLimit = 10;
+function ticketLastActivity(t){
+  let at = null;
+  (t.history || []).forEach(h=>{
+    if(h && h.at){ const d = new Date(h.at); if(!isNaN(d.getTime()) && (!at || d > at)) at = d; }
+  });
+  if(!at && t.createdAt){ const d = new Date(t.createdAt); if(!isNaN(d.getTime())) at = d; }
+  return at;
+}
+function timeAgoShort(d){
+  const m = Math.floor((Date.now() - d.getTime()) / 60000);
+  if(m < 1) return 'just now';
+  if(m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60);
+  if(h < 24) return h + ' h ago';
+  const days = Math.floor(h / 24);
+  return days + (days === 1 ? ' day ago' : ' days ago');
+}
+function fmtWhen(d){
+  return d.toLocaleDateString('en-GB', {day:'2-digit', month:'short'}) + ' ' + d.toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit', hour12:false});
+}
+function showMoreRecentWork(){ recentWorkLimit += 10; renderRecentWork(); }
+function renderRecentWork(){
+  const box = document.getElementById('recent-work-list'); if(!box) return;
+  const withAt = tickets.map(t=>({t, at: ticketLastActivity(t)})).filter(x=>x.at)
+    .sort((a,b)=> b.at - a.at);
+  document.getElementById('recent-work-count').textContent = withAt.length ? 'last ' + Math.min(recentWorkLimit, withAt.length) + ' of ' + withAt.length : '';
+  if(!withAt.length){ box.innerHTML = '<div class="empty-state">No activity yet.</div>'; document.getElementById('recent-work-more').style.display = 'none'; return; }
+  const open = new Set(Array.from(box.querySelectorAll('details[open]')).map(d=>d.dataset.id));
+  box.innerHTML = withAt.slice(0, recentWorkLimit).map(({t, at})=>{
+    const hist = (t.history || []).filter(h=>h && h.status && h.at).slice().sort((a,b)=> new Date(a.at) - new Date(b.at));
+    const device = escHtml([t.deviceBrand, t.deviceModel].filter(Boolean).join(' ') || '—');
+    const lastStatus = hist.length ? hist[hist.length - 1].status : t.status;
+    const rows = hist.map((h,i)=>{
+      const d = new Date(h.at);
+      return '<div style="display:flex;gap:10px;align-items:baseline;padding:3px 0;font-size:12px;">'
+        + '<span class="mono" style="color:var(--text-muted);min-width:96px;">' + (isNaN(d.getTime()) ? '' : fmtWhen(d)) + '</span>'
+        + '<span class="status-pill mono" style="' + statusPillStyle(h.status) + '">' + escHtml(h.status) + '</span>'
+        + (i === hist.length - 1 ? '<span style="color:var(--trace);">← latest</span>' : '') + '</div>';
+    }).join('') || '<div style="font-size:12px;color:var(--text-muted);">No history recorded.</div>';
+    const clickable = !t.archived;
+    return '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--surface);">'
+      + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;' + (clickable ? 'cursor:pointer;' : '') + '"' + (clickable ? ' onclick="openInDiagnostics(\'' + t.id + '\')"' : '') + '>'
+      + '<span class="mono" style="font-size:20px;font-weight:800;color:var(--trace);">#' + escHtml(String(t.id)) + '</span>'
+      + '<span style="flex:1;min-width:120px;">' + device + '<div style="font-size:12px;color:var(--text-muted);">' + escHtml(t.customerName || '') + '</div></span>'
+      + '<span style="text-align:right;"><span class="status-pill mono" style="' + statusPillStyle(t.status) + '">' + escHtml(t.status) + '</span>'
+      + '<div style="font-size:11px;color:var(--text-muted);margin-top:3px;" title="' + fmtWhen(at) + '">' + (t.archived ? '📦 archived · ' : '') + timeAgoShort(at) + ' · ' + fmtWhen(at) + '</div></span></div>'
+      + '<details data-id="' + escHtml(String(t.id)) + '"' + (open.has(String(t.id)) ? ' open' : '') + ' style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">History (' + hist.length + ')</summary>'
+      + '<div style="margin-top:6px;padding-left:4px;">' + rows + '</div></details></div>';
+  }).join('');
+  document.getElementById('recent-work-more').style.display = withAt.length > recentWorkLimit ? 'inline-block' : 'none';
+}
+
 // Red-flag count on the To Pick Up tab: customers who entered delivery info and are waiting to be shipped
 function updateShipBadge(){
   const b = document.getElementById('ship-badge'); if(!b) return;
@@ -2421,7 +2482,7 @@ function updateShipBadge(){
 function renderVisibleAdminSubview(){
   updateShipBadge();
   updateYalExportCount();
-  if(currentAdminSubview==='mainshop'){ renderMainShop(); renderScheduler(); }
+  if(currentAdminSubview==='mainshop'){ renderMainShop(); renderRecentWork(); renderScheduler(); }
   else if(currentAdminSubview==='tickets') renderAdminList();
   else if(currentAdminSubview==='diagnosed'){ renderDiagnosedList(); renderWaitingPartsList(); renderFixableList(); renderNotFixableList(); renderTestsOkList(); renderHardList(); }
   else if(currentAdminSubview==='tofix') renderToFixList();
