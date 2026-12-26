@@ -830,6 +830,22 @@ textarea{resize:vertical;min-height:56px;}
       </div>
 
       <div class="panel" style="max-width:520px;margin:0 auto 16px;">
+        <h2>⏸ New registrations</h2>
+        <div class="disclaimer" style="margin-top:0;padding-top:0;border-top:none;margin-bottom:14px;">Taking a break? Pause registrations: the Register Device form is replaced by a "paused" notice and the server refuses new customer registrations. Existing customers can still check their status, and you can still add devices yourself.</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+          <span id="reg-pause-dot" style="width:12px;height:12px;border-radius:50%;background:#33C481;display:inline-block;"></span>
+          <strong id="reg-pause-status">Registrations are OPEN</strong>
+        </div>
+        <label>Message for customers (optional)</label>
+        <textarea id="reg-pause-message" rows="2" placeholder="e.g. We're on a short break and reopen on Saturday."></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <button class="btn" id="reg-pause-btn" style="width:auto;" onclick="toggleRegistrationsPause()">⏸ Pause registrations</button>
+          <button class="btn-ghost" id="reg-pause-save-btn" style="width:auto;display:none;" onclick="saveRegistrationsPauseMessage()">💾 Save message</button>
+        </div>
+        <div id="reg-pause-saved-msg" style="display:none;font-size:12px;color:var(--trace);margin-top:8px;">✅ Saved.</div>
+      </div>
+
+      <div class="panel" style="max-width:520px;margin:0 auto 16px;">
         <h2>📋 Customer queue position</h2>
         <div class="disclaimer" style="margin-top:0;padding-top:0;border-top:none;margin-bottom:14px;">Customers see their place in line ("2 devices ahead of you") when they check their status. The queue is every device in Received or Diagnosing, ordered by the date it was received. Customers only see numbers, never other customers' details.</div>
         <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
@@ -919,10 +935,11 @@ textarea{resize:vertical;min-height:56px;}
               <option value="yalidine">Yalidine</option>
               <option value="osen">Osen Express</option>
             </select>
+            <input type="number" id="ship-export-fee" min="0" step="50" placeholder="Delivery fee (DA)" oninput="saveShipFee()" title="Added on top of the price, because the delivery service deducts its fee from the cash it collects" style="width:150px;margin:0;">
             <button class="btn" id="yal-export-btn" style="width:auto;" onclick="exportShippingXlsx()" disabled>⬇️ Export to Excel</button>
             <span id="yal-export-count" class="mono" style="font-size:12px;color:var(--trace);"></span>
           </div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">"Ready to ship" = customer entered delivery info and no tracking number yet. Pick the delivery service, then export. The price column is the cash to collect on delivery.</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">"Ready to ship" = customer entered delivery info and no tracking number yet. Pick the delivery service, then export. The price column is the cash to collect plus the delivery fee you enter (the service deducts its fee, so this keeps your amount fixed). Fully-paid repairs stay at 0.</div>
         </div>
       </div>
 
@@ -1057,6 +1074,10 @@ textarea{resize:vertical;min-height:56px;}
           <div id="package-photo-done" style="display:none;font-size:13px;color:var(--trace);">✅ <span data-i18n="photo_uploaded_msg">Photo uploaded — thanks!</span></div>
         </div>
         <button class="btn-ghost" id="register-again-btn" data-i18n="register_again" style="display:none;margin-top:14px;" onclick="resetRegisterForm()">Register another device</button>
+      </div>
+      <div class="callout" id="reg-paused-notice" style="display:none;margin-bottom:16px;text-align:center;border-color:#e5484d;background:rgba(229,72,77,.10);">
+        <div style="font-size:20px;font-weight:700;margin-bottom:6px;">⏸ <span data-i18n="reg_paused_title">Registrations are paused</span></div>
+        <div id="reg-paused-msg" style="font-size:14px;"></div>
       </div>
       <div id="register-form-fields">
         <div class="callout" id="capacity-banner" data-i18n="capacity_banner_msg" style="display:none;margin-bottom:16px;">⏳ We're at capacity this week — expect a longer turnaround than usual.</div>
@@ -1412,6 +1433,9 @@ const ACTION_TO_RPC = {
   customerLookupStopdesksPoll: 'customer_lookup_stopdesks_poll',
   customerSavePackagePhoto: 'customer_save_package_photo',
   customerRegister: 'customer_register',
+  getRegistrationStatus: 'get_registration_status',
+  adminGetRegistrationPause: 'admin_get_registration_pause',
+  adminSetRegistrationPause: 'admin_set_registration_pause',
   publicWeeklyIntakeCount: 'public_weekly_intake_count'
 };
 
@@ -1467,6 +1491,8 @@ const I18N = {
     register_again: 'Register another device',
     register_heading: 'Register your device',
     capacity_banner_msg: "⏳ We're at capacity this week — expect a longer turnaround than usual.",
+    reg_paused_title: 'Registrations are paused',
+    reg_paused_default: "We're taking a short break and are not accepting new devices right now. Please check back soon.",
     your_name: 'Your name',
     your_first_name: 'First name',
     your_last_name: 'Last name',
@@ -1560,6 +1586,8 @@ const I18N = {
     register_again: 'تسجيل جهاز آخر',
     register_heading: 'سجّل جهازك',
     capacity_banner_msg: '⏳ نحن في كامل الطاقة هذا الأسبوع — توقع وقت انتظار أطول من المعتاد.',
+    reg_paused_title: 'التسجيل متوقف مؤقتًا',
+    reg_paused_default: 'نحن في استراحة قصيرة ولا نستقبل أجهزة جديدة حاليًا. يرجى المحاولة لاحقًا.',
     your_name: 'اسمك',
     your_first_name: 'الاسم الأول',
     your_last_name: 'اللقب',
@@ -1831,6 +1859,7 @@ function applyLanguage(){
   syncHowToContacts();
   const tb = document.getElementById('howto-toggle-btn');
   if(tb){ const open = Array.from(document.querySelectorAll('#register-howto .howto-step')).every(d=>d.open); tb.textContent = open ? dict.howto_collapse : dict.howto_expand; }
+  if(typeof applyRegistrationPause === 'function') applyRegistrationPause();
 }
 
 function setLanguage(lang){
@@ -2344,7 +2373,7 @@ function switchAdminSubview(v){
   document.getElementById('subtab-shipped').classList.toggle('active', v==='shipped');
   document.getElementById('subtab-archive').classList.toggle('active', v==='archive');
   document.getElementById('subtab-cleanup').classList.toggle('active', v==='cleanup');
-  if(v==='settings'){ loadTaskReminderMinutes(); loadQueueEnabled(); loadRevenueReportEnabled(); loadAutoArchiveUnreceived(); }
+  if(v==='settings'){ loadRegistrationsPause(); loadTaskReminderMinutes(); loadQueueEnabled(); loadRevenueReportEnabled(); loadAutoArchiveUnreceived(); }
   renderVisibleAdminSubview();
 
   // Auto-refresh while viewing Shipped, so Yalidine status updates (from the
@@ -2689,7 +2718,40 @@ function onYalCheckbox(id, event){
   updateYalExportCount();
 }
 
-function buildYalidineRows(source){
+// Stop-desk IDs normally come from the Yalidine API picker. With the API blocked, customers just type a description and no ID is saved,
+// and Yalidine treats an empty ID as HOME delivery. So the export asks for the ID once per stop-desk and remembers it on this device.
+function yalStopdeskKey(t){
+  const w = parseInt(String(t.shippingWilaya||'').match(/^\d+/), 10) || 0;
+  return [w, (t.shippingCommune||'').trim().toLowerCase(), (t.shippingStopdeskName || t.shippingStopdesk || '').trim().toLowerCase()].join('|');
+}
+function yalStopdeskCache(){ try{ return JSON.parse(localStorage.getItem('yalStopdeskIds') || '{}'); }catch(e){ return {}; } }
+function yalStopdeskIdFor(t){
+  if(t.shippingStopdeskId) return t.shippingStopdeskId;
+  const v = yalStopdeskCache()[yalStopdeskKey(t)];
+  return v ? (parseInt(v,10) || v) : '';
+}
+function askMissingStopdeskIds(source){
+  const missing = source.filter(t=> t.shippingDeliveryType==='stopdesk' && !yalStopdeskIdFor(t));
+  if(!missing.length) return true;
+  const cache = yalStopdeskCache(); const asked = new Set(); let skipped = 0;
+  for(const t of missing){
+    const k = yalStopdeskKey(t);
+    if(asked.has(k) || cache[k]) continue;
+    asked.add(k);
+    const label = (t.shippingStopdeskName || t.shippingStopdesk || '(no description)') + ' — ' + (t.shippingCommune||'?') + ', ' + (t.shippingWilaya||'?');
+    const v = prompt('Repair #' + t.id + ' is a STOP-DESK delivery but has no Yalidine stop-desk ID:\n' + label + '\n\nEnter the stop-desk ID (from Yalidine\'s site). It is remembered for next time.\nLeave empty to export it as HOME delivery.');
+    if(v === null) return false;                       // cancelled -> abort the export
+    const id = v.replace(/\D/g,'');
+    if(id) cache[k] = id;
+  }
+  try{ localStorage.setItem('yalStopdeskIds', JSON.stringify(cache)); }catch(e){}
+  skipped = source.filter(t=> t.shippingDeliveryType==='stopdesk' && !yalStopdeskIdFor(t)).length;
+  if(skipped) return confirm(skipped + ' stop-desk parcel(s) have no ID and will be imported as HOME delivery on Yalidine. Export anyway?');
+  return true;
+}
+
+function buildYalidineRows(source, fee){
+  fee = fee || 0;
   const rows = [YALIDINE_HEADERS];
   source.forEach(t=>{
     // Yalidine's template wants the plain wilaya name, without our "16 - " number prefix
@@ -2705,10 +2767,10 @@ function buildYalidineRows(source){
       isStop ? (t.shippingStopdeskName || t.shippingStopdesk || '') : (t.shippingStopdesk || ''),  // adresse (we don't collect a street address)
       t.shippingCommune || '',                               // commune (nom)
       wilayaName,                                            // wilaya (nom)
-      isStop && t.shippingStopdeskId ? t.shippingStopdeskId : '',  // STOP DESK (id) — empty for home delivery
+      isStop ? yalStopdeskIdFor(t) : '',                     // STOP DESK (id) — empty = Yalidine treats the parcel as HOME delivery
       t.id,                                                  // numero_commande = repair number
       deviceLine,                                            // produit
-      amountToCollect(t),                                    // prix = cash to collect on delivery
+      priceWithFee(t, fee),                                  // prix = cash to collect + delivery fee (carrier deducts its fee, so the shop nets the real amount)
       'oui',                                                 // assurer le colis
       Math.round((parseFloat(t.price) || 0) + partsSubtotal(t)),  // valeur déclarée = full repair price (labor + parts)
       '', '', '', '', '', '', '',                           // L/W/H, weight, free delivery, exchange, object to collect
@@ -2730,7 +2792,8 @@ const OSEN_WEIGHT_KG = 2;              // default parcel weight
 const OSEN_VOLUME = 2;                 // default volume (same unit as Osen's example)
 const OSEN_PROOF = '0';                // proof of delivery required
 
-function buildOsenRows(source){
+function buildOsenRows(source, fee){
+  fee = fee || 0;
   const rows = [OSEN_HEADERS];
   source.forEach(t=>{
     const nm = splitCustomerName(t);
@@ -2749,7 +2812,7 @@ function buildOsenRows(source){
       address,
       [t.deviceBrand, t.deviceModel].filter(Boolean).join(' ') || 'GPU repair',
       String(t.id),
-      amountToCollect(t),
+      priceWithFee(t, fee),
       OSEN_FRAGILE, OSEN_OPENABLE, OSEN_TRYABLE,
       OSEN_WEIGHT_KG, OSEN_VOLUME, OSEN_PROOF
     ]);
@@ -2757,12 +2820,31 @@ function buildOsenRows(source){
   return rows;
 }
 
+// The carrier deducts its delivery fee from the cash it collects, so add the fee on top to keep the shop's amount fixed.
+// A fully-paid repair (nothing to collect) stays at 0 — no fee is charged to the customer.
+function priceWithFee(t, fee){
+  const base = amountToCollect(t);
+  return base > 0 ? base + (fee || 0) : 0;
+}
+function getShipFee(){
+  const el = document.getElementById('ship-export-fee');
+  return Math.max(parseInt(el && el.value, 10) || 0, 0);
+}
+function loadShipFee(){
+  const el = document.getElementById('ship-export-fee'); if(!el) return;
+  let v = ''; try{ v = localStorage.getItem('shipExportFee_' + getShipExportCarrier()) || ''; }catch(e){}
+  el.value = v;
+}
+function saveShipFee(){
+  try{ localStorage.setItem('shipExportFee_' + getShipExportCarrier(), String(getShipFee())); }catch(e){}
+}
 function getShipExportCarrier(){
   const el = document.getElementById('ship-export-carrier');
   return el && el.value === 'osen' ? 'osen' : 'yalidine';
 }
 function onShipCarrierChange(){
   try{ localStorage.setItem('shipExportCarrier', getShipExportCarrier()); }catch(e){}
+  loadShipFee();
   const lbl = document.getElementById('ship-export-label');
   if(lbl) lbl.textContent = '📊 Excel for ' + (getShipExportCarrier()==='osen' ? 'Osen Express' : 'Yalidine') + ' (upload manually)';
 }
@@ -2779,7 +2861,8 @@ function exportShippingXlsx(){
     return;
   }
   const carrier = getShipExportCarrier();
-  const rows = carrier === 'osen' ? buildOsenRows(source) : buildYalidineRows(source);
+  if(carrier === 'yalidine' && !askMissingStopdeskIds(source)) return;
+  const rows = carrier === 'osen' ? buildOsenRows(source, getShipFee()) : buildYalidineRows(source, getShipFee());
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = (carrier === 'osen'
     ? [16,24,16,10,22,34,22,12,12,8,10,10,8,8,16]
@@ -3344,6 +3427,7 @@ async function registerDevice(){
   }
 
   const res = await apiGet('customerRegister', {name:name, phone:phone, entryDate:entryDate, brand:brand, model:model, issue:issue});
+  if(!res.ok && res.paused){ registrationsPaused = true; registrationsPausedMsg = res.error || ''; applyRegistrationPause(); return; }
   if(!res.ok){
     errEl.textContent = res.error || (currentLang==='ar' ? 'حدث خطأ ما. حاول مرة أخرى.' : 'Something went wrong. Try again.');
     errEl.style.display = 'block';
@@ -3391,6 +3475,7 @@ function resetRegisterForm(){
   document.getElementById('register-again-btn').style.display = 'none';
   document.getElementById('register-shopinfo-panel').style.display = 'block';
   document.getElementById('register-form-fields').style.display = 'block';
+  applyRegistrationPause();
   document.getElementById('reg-callout').style.display = 'block';
   document.getElementById('conditions-checkbox').checked = false;
   document.getElementById('conditions-checkbox-modal').checked = false;
@@ -7414,6 +7499,53 @@ async function setShopStatusFromLink(open){
   }, 1200);
 }
 
+// ---- Pause new registrations ----
+let registrationsPaused = false, registrationsPausedMsg = '';
+function applyRegistrationPause(){
+  const notice = document.getElementById('reg-paused-notice');
+  const fields = document.getElementById('register-form-fields');
+  const msg = document.getElementById('reg-paused-msg');
+  if(msg) msg.textContent = registrationsPausedMsg || I18N[currentLang].reg_paused_default;
+  if(notice) notice.style.display = registrationsPaused ? 'block' : 'none';
+  if(fields && registrationsPaused) fields.style.display = 'none';
+  const again = document.getElementById('register-again-btn');
+  if(again && registrationsPaused) again.style.display = 'none';
+}
+async function loadRegistrationStatus(){
+  const res = await apiGet('getRegistrationStatus', {});
+  if(!res || !res.ok) return;
+  registrationsPaused = !!res.paused; registrationsPausedMsg = res.message || '';
+  applyRegistrationPause();
+}
+function renderRegPauseAdmin(paused, message){
+  const dot = document.getElementById('reg-pause-dot'); if(!dot) return;
+  dot.style.background = paused ? '#e5484d' : '#33C481';
+  document.getElementById('reg-pause-status').textContent = paused ? 'Registrations are PAUSED' : 'Registrations are OPEN';
+  const btn = document.getElementById('reg-pause-btn');
+  btn.textContent = paused ? '▶️ Resume registrations' : '⏸ Pause registrations';
+  btn.dataset.paused = paused ? 'true' : 'false';
+  document.getElementById('reg-pause-save-btn').style.display = paused ? 'inline-block' : 'none';
+  if(message !== undefined) document.getElementById('reg-pause-message').value = message || '';
+}
+async function loadRegistrationsPause(){
+  const res = await apiGet('adminGetRegistrationPause');
+  if(res && res.ok) renderRegPauseAdmin(!!res.paused, res.message);
+}
+async function setRegistrationsPause(paused){
+  const message = document.getElementById('reg-pause-message').value.trim();
+  const res = await apiGet('adminSetRegistrationPause', {paused: paused, message: message});
+  if(!res.ok){ alert(res.error || 'Could not save.'); loadRegistrationsPause(); return; }
+  renderRegPauseAdmin(!!res.paused, res.message);
+  const m = document.getElementById('reg-pause-saved-msg');
+  m.style.display = 'block'; setTimeout(()=>{ m.style.display = 'none'; }, 2500);
+}
+function toggleRegistrationsPause(){
+  const paused = document.getElementById('reg-pause-btn').dataset.paused === 'true';
+  if(!paused && !confirm('Pause new registrations? Customers will see a "paused" notice instead of the form.')) return;
+  setRegistrationsPause(!paused);
+}
+function saveRegistrationsPauseMessage(){ setRegistrationsPause(true); }
+
 async function checkCapacityBanner(){
   const res = await apiGet('publicWeeklyIntakeCount', {});
   const banner = document.getElementById('capacity-banner');
@@ -7440,6 +7572,7 @@ switchView('register');
 applyDeepLink();
 loadAdminPassword();
 checkCapacityBanner();
+loadRegistrationStatus();
 loadShopStatus(true);
 loadShopOpenStatus();
 initShipCarrierChoice();
